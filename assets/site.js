@@ -7,26 +7,17 @@
   const mqReduce = matchMedia('(prefers-reduced-motion: reduce)');
   let reduce = mqReduce.matches;
   root.classList.add(reduce ? 'reduce' : 'motion');
-  const T0 = performance.now();
+  mqReduce.addEventListener && mqReduce.addEventListener('change', e => { reduce = e.matches; root.classList.toggle('reduce', reduce); root.classList.toggle('motion', !reduce); });
 
   /* ---------- language ---------- */
   const lang = () => root.dataset.lang === 'hi' ? 'hi' : 'en';
   const L = (en, hi) => lang() === 'hi' ? (hi ?? en) : en;
-  const LH = (en, hi) => `<span class="l-en">${en}</span><span class="l-hi" lang="hi">${hi ?? en}</span>`;
   const setLang = l => {
     root.dataset.lang = l; root.lang = l === 'hi' ? 'hi' : 'en';
     try { localStorage.setItem('nd-lang', l); } catch (e) {}
     document.dispatchEvent(new CustomEvent('nd:lang'));
   };
   document.addEventListener('click', e => { if (e.target.closest('[data-lang-toggle]')) setLang(lang() === 'hi' ? 'en' : 'hi'); });
-
-  /* ---------- the 4-7-8 breath clock (shared by sky, toggle, video pulse) ---------- */
-  const breath = now => {
-    const s = ((now - T0) / 1000) % 19;
-    if (s < 4) return { v: .5 - .5 * Math.cos(Math.PI * s / 4), ph: 0, left: Math.ceil(4 - s) };
-    if (s < 11) return { v: 1, ph: 1, left: Math.ceil(11 - s) };
-    return { v: .5 + .5 * Math.cos(Math.PI * (s - 11) / 8), ph: 2, left: Math.ceil(19 - s) };
-  };
 
   /* ---------- menu ---------- */
   const menuBtn = $('[data-menu]');
@@ -35,40 +26,22 @@
   $$('.nav a').forEach(a => a.addEventListener('click', closeNav));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeNav(); });
 
-  /* ---------- sky zones → header tone, theme colour, star visibility ---------- */
-  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  const lum = c => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+  /* ---------- header state + journey progress ---------- */
   const header = $('[data-header]');
-  let zones = [], starAlpha = 1, wake = () => {};
-  const measure = () => { zones = $$('[data-sky]').map(el => { const r = el.getBoundingClientRect(); return { el, top: r.top + scrollY, bot: r.bottom + scrollY, c: hex(el.dataset.sky), tone: el.dataset.tone }; }); };
   const jr = $('[data-jr]'), jrSteps = $$('[data-jr-step]'), jrMarks = $$('[data-jr-mark]'), jrList = $('.jr-steps');
-  let jrNow = -1, lastSky = '';
+  let jrNow = -1;
   const paint = () => {
-    if (!zones.length) return;
-    const mid = scrollY + innerHeight * .5;
-    const z = zones.find(q => mid >= q.top && mid < q.bot) || (mid < zones[0].top ? zones[0] : zones[zones.length - 1]);
-    const l = lum(z.c);
-    starAlpha = Math.max(0, Math.min(1, 1 - (l - .03) / .07));
-    const skyV = `rgb(${z.c})`; if (skyV !== lastSky) { lastSky = skyV; root.style.setProperty('--sky', skyV); }
-    const hz = zones.find(q => scrollY + 70 >= q.top && scrollY + 70 < q.bot) || z;
-    if (header) { header.dataset.tone = hz.tone; header.style.setProperty('--hd-bg', `rgba(${hz.c},.9)`); header.classList.toggle('is-scrolled', scrollY > 40); }
-    const meta = $('meta[name=theme-color]'); meta && meta.setAttribute('content', `rgb(${hz.c})`);
-    // journey progress
+    header && header.classList.toggle('is-scrolled', scrollY > 30);
     if (jr && jrList) {
       const r = jrList.getBoundingClientRect(), m = innerHeight * .55;
       jr.style.setProperty('--jp', Math.max(0, Math.min(1, (m - r.top) / r.height)).toFixed(3));
       let a = -1; jrSteps.forEach((s, i) => { if (s.getBoundingClientRect().top < m) a = i; });
       if (a !== jrNow) { jrNow = a; jrSteps.forEach((s, i) => s.classList.toggle('on', i === a)); jrMarks.forEach((d, i) => { d.classList.toggle('done', i <= a); d.classList.toggle('now', i === a); }); }
     }
-    wake();
   };
   let ticking = false;
   addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(() => { paint(); ticking = false; }); } }, { passive: true });
-  const remeasure = () => { measure(); paint(); };
-  measure(); paint();
-  addEventListener('resize', remeasure); addEventListener('load', remeasure);
-  document.addEventListener('nd:lang', () => setTimeout(remeasure, 50));
-  if ('ResizeObserver' in window) new ResizeObserver(remeasure).observe(document.body);
+  addEventListener('resize', paint); paint();
 
   /* ---------- nav: active section ---------- */
   const navLinks = $$('[data-nav]');
@@ -78,144 +51,18 @@
     const top = $('#top'); top && new IntersectionObserver(es => es.forEach(e => e.isIntersecting && navLinks.forEach(a => { a.classList.remove('is-active'); a.removeAttribute('aria-current'); })), { rootMargin: '-45% 0px -50% 0px' }).observe(top);
   }
 
-  /* =================================================================
-     THE SKY — crisp moon (earthshine), 3 star layers on the 4-7-8 breath,
-     a rare shooting star, drifting mist the cursor gently clears.
-     ================================================================= */
-  const cv = $('canvas.sky');
-  const breatheBtn = $('[data-breathe]'), breatheLbl = $('[data-breathe-l]');
-  let breathing = false;
-  function startSky() {
-    if (!cv) return;
-    const x = cv.getContext('2d'); if (!x) return;
-    const isHome = !!$('.hero');
-    let dpr, W, H, stars = [], mist = [], moon = null, M = null, px = 0, py = 0, tx = 0, ty = 0, mx = -1e4, my = -1e4, shoot = null, nextShoot = performance.now() + 9000;
-    const rand = (a, b) => a + Math.random() * (b - a);
-    const LAYERS = [{ share: .55, s: [.35, .8], a: [.25, .55], par: .006, scr: .02 }, { share: .32, s: [.7, 1.25], a: [.4, .8], par: .014, scr: .05 }, { share: .13, s: [1.15, 1.9], a: [.65, 1], par: .026, scr: .09 }];
-    function makeMoon(R) {
-      const s = Math.ceil(R * 2 * dpr) + 2, c = document.createElement('canvas'); c.width = c.height = s;
-      const g = c.getContext('2d'), r = s / 2;
-      let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-      let gr = g.createRadialGradient(r * .78, r * .72, r * .05, r, r, r);
-      gr.addColorStop(0, '#FFF9F0'); gr.addColorStop(.55, '#F2E4D4'); gr.addColorStop(1, '#D6C2B6');
-      g.fillStyle = gr; g.beginPath(); g.arc(r, r, r - 1, 0, 7); g.fill();
-      g.save(); g.beginPath(); g.arc(r, r, r - 1, 0, 7); g.clip();
-      for (let i = 0; i < 8; i++) { const cx = r + (rnd() - .5) * r * 1.3, cy = r + (rnd() - .5) * r * 1.3, rr = r * (.14 + rnd() * .26); const m = g.createRadialGradient(cx, cy, 0, cx, cy, rr); m.addColorStop(0, 'rgba(140,118,128,.22)'); m.addColorStop(1, 'rgba(140,118,128,0)'); g.fillStyle = m; g.fillRect(cx - rr, cy - rr, rr * 2, rr * 2); }
-      for (let i = 0; i < 34; i++) { const a = rnd() * 6.28, d = Math.sqrt(rnd()) * r * .92, cx = r + Math.cos(a) * d, cy = r + Math.sin(a) * d, rr = r * (.015 + rnd() * .055); g.strokeStyle = 'rgba(110,92,104,.14)'; g.lineWidth = Math.max(.6, rr * .25); g.beginPath(); g.arc(cx, cy, rr, 0, 7); g.stroke(); g.fillStyle = 'rgba(120,100,110,.08)'; g.beginPath(); g.arc(cx + rr * .15, cy - rr * .25, rr * .6, 0, 7); g.fill(); }
-      for (let i = 0; i < s * 3; i++) { g.fillStyle = rnd() > .5 ? 'rgba(255,255,255,.05)' : 'rgba(80,60,80,.05)'; g.fillRect(rnd() * s, rnd() * s, 1, 1); }
-      const limb = g.createRadialGradient(r, r, r * .62, r, r, r); limb.addColorStop(0, 'rgba(90,70,90,0)'); limb.addColorStop(1, 'rgba(90,70,90,.3)'); g.fillStyle = limb; g.fillRect(0, 0, s, s);
-      // the night side: soft terminator + faint earthshine
-      const sx = r + r * .58, sy = r - r * .3, sh = g.createRadialGradient(sx, sy, 0, sx, sy, r * 1.02);
-      sh.addColorStop(0, 'rgba(14,16,42,.93)'); sh.addColorStop(.93, 'rgba(14,16,42,.93)'); sh.addColorStop(1, 'rgba(14,16,42,0)');
-      g.globalCompositeOperation = 'source-atop'; g.fillStyle = sh; g.fillRect(0, 0, s, s);
-      const es = g.createRadialGradient(sx, sy, 0, sx, sy, r); es.addColorStop(0, 'rgba(150,166,225,.07)'); es.addColorStop(1, 'rgba(150,166,225,.02)'); g.fillStyle = es; g.fillRect(0, 0, s, s);
-      g.restore(); return c;
-    }
-    const sprite = (sz, paint) => { const c = document.createElement('canvas'); c.width = c.height = sz; paint(c.getContext('2d'), sz / 2); return c; };
-    const glowS = {}, mistS = sprite(128, (g, r) => { const m = g.createRadialGradient(r, r, 0, r, r, r); m.addColorStop(0, 'rgba(205,196,236,1)'); m.addColorStop(1, 'rgba(205,196,236,0)'); g.fillStyle = m; g.fillRect(0, 0, 128, 128); });
-    let haloS = null;
-    function placeMoon() {
-      if (!isHome) { M = null; return; }
-      const h1 = $('.hero .h1'), hd = header ? header.getBoundingClientRect().bottom + scrollY : 90;
-      let right = 0, top = 300, hh = 300;
-      if (h1) { const tw = document.createTreeWalker(h1, NodeFilter.SHOW_TEXT); let n; while ((n = tw.nextNode())) { if (!n.parentElement.offsetParent) continue; const rg = document.createRange(); rg.selectNodeContents(n); for (const q of rg.getClientRects()) right = Math.max(right, q.right); } const hr = h1.getBoundingClientRect(); top = hr.top + scrollY; hh = hr.height; }
-      const vw = innerWidth, big = Math.min(118, Math.max(70, vw * .072)), free = vw - right;
-      if (vw >= 900 && free > big * 2 + 120) M = { R: big, x: right + free * .5 + 10, y: top + hh * .38 };
-      else { const R = vw < 560 ? 22 : 30; M = { R, x: vw - R - (vw < 560 ? 20 : 34), y: hd + R + 14 }; }
-      moon = makeMoon(M.R);
-      const R = M.R * dpr, hs = Math.ceil(R * 6.8);
-      haloS = sprite(hs, (g, r) => { let h = g.createRadialGradient(r, r, R * .8, r, r, R * 3.4); h.addColorStop(0, 'rgba(255,236,214,.2)'); h.addColorStop(.35, 'rgba(255,220,200,.07)'); h.addColorStop(1, 'rgba(255,220,200,0)'); g.fillStyle = h; g.fillRect(0, 0, hs, hs); h = g.createRadialGradient(r, r, R * .95, r, r, R * 1.45); h.addColorStop(0, 'rgba(255,244,230,.28)'); h.addColorStop(1, 'rgba(255,244,230,0)'); g.fillStyle = h; g.fillRect(0, 0, hs, hs); });
-    }
-    function size() {
-      dpr = Math.min(devicePixelRatio || 1, 2);
-      W = cv.width = Math.round(innerWidth * dpr); H = cv.height = Math.round(innerHeight * dpr);
-      const n = Math.round(Math.max(250, Math.min(400, innerWidth * innerHeight / 3600)));
-      stars = [];
-      LAYERS.forEach((L_, li) => { for (let i = 0; i < n * L_.share; i++) { const r = rand(...L_.s); stars.push({ li, x: Math.random() * W, y: Math.random() * H, r: r * dpr, a: rand(...L_.a), ph: Math.random() * 6.28, sp: rand(1100, 2400), col: Math.random() < .12 ? '255,214,184' : Math.random() < .08 ? '214,224,255' : '255,248,240' }); } });
-      mist = Array.from({ length: 6 }, (_, i) => ({ x: Math.random() * W, y: H * rand(.84, 1.02), rx: W * rand(.22, .42), ry: H * rand(.05, .11), v: rand(4, 11) * (i % 2 ? 1 : -1) * dpr, a: rand(.05, .09) }));
-      stars.sort((a, b) => a.col < b.col ? -1 : 1);
-      for (const k in glowS) delete glowS[k];
-      placeMoon();
-    }
-    const glow = col => glowS[col] || (glowS[col] = sprite(32, (g, r) => { const m = g.createRadialGradient(r, r, 0, r, r, r); m.addColorStop(0, `rgba(${col},1)`); m.addColorStop(.3, `rgba(${col},.35)`); m.addColorStop(1, `rgba(${col},0)`); g.fillStyle = m; g.fillRect(0, 0, 32, 32); }));
-    const drawMoon = (gf) => {
-      if (!M || !moon) return false;
-      const cx = (M.x + px * 6) * dpr, cy = (M.y - scrollY * .85 + py * 4) * dpr, R = M.R * dpr;
-      if (cy < -R * 4) return false;
-      const gx = cx - R * .22, gy = cy + R * .12;
-      if (haloS) { x.globalAlpha = Math.min(1, gf); x.drawImage(haloS, gx - haloS.width / 2, gy - haloS.height / 2); x.globalAlpha = 1; }
-      x.drawImage(moon, cx - R - 1, cy - R - 1, R * 2 + 2, R * 2 + 2);
-      return true;
-    };
-    const frame = now => {
-      x.clearRect(0, 0, W, H);
-      const b = breath(now), bv = reduce ? .75 : b.v;
-      px += (tx - px) * .04; py += (ty - py) * .04;
-      x.globalAlpha = 1;
-      const moonOn = drawMoon(breathing ? .65 + .9 * bv : .85 + .15 * bv);
-      if (starAlpha > .01) {
-        const amp = breathing ? .7 : .45; let col = '';
-        for (const s of stars) {
-          const L_ = LAYERS[s.li];
-          let sx = s.x + px * W * L_.par, sy = (s.y - scrollY * dpr * L_.scr + py * H * L_.par) % H; if (sy < 0) sy += H;
-          let a = s.a * starAlpha * ((1 - amp) + amp * bv) * (reduce ? 1 : .8 + .2 * Math.sin(now / s.sp + s.ph));
-          x.globalAlpha = a; if (s.col !== col) { col = s.col; x.fillStyle = `rgb(${col})`; }
-          if (s.r < 1.1 * dpr) x.fillRect(sx, sy, s.r * 1.6, s.r * 1.6);
-          else { const d = s.r * 3.2; x.drawImage(glow(s.col), sx - d, sy - d, d * 2, d * 2); }
-        }
-        // shooting star — rare, slow, single
-        if (!reduce && !shoot && now > nextShoot && starAlpha > .6 && scrollY < innerHeight) { const ang = rand(2.55, 2.8); shoot = { x: rand(W * .35, W * .95), y: rand(H * .05, H * .35), dx: Math.cos(ang), dy: -Math.sin(ang) * -1, t: now }; }
-        if (shoot) {
-          const p = (now - shoot.t) / 1700;
-          if (p >= 1) { shoot = null; nextShoot = now + rand(20000, 30000); }
-          else { const d = p * W * .32, hx = shoot.x + shoot.dx * d, hy = shoot.y + Math.abs(shoot.dy) * d * .55, tl = 150 * dpr, g = x.createLinearGradient(hx, hy, hx - shoot.dx * tl, hy - Math.abs(shoot.dy) * tl * .55); const al = Math.sin(Math.PI * p) * .8 * starAlpha; g.addColorStop(0, `rgba(255,246,232,${al})`); g.addColorStop(1, 'rgba(255,246,232,0)'); x.globalAlpha = 1; x.strokeStyle = g; x.lineWidth = 1.3 * dpr; x.beginPath(); x.moveTo(hx, hy); x.lineTo(hx - shoot.dx * tl, hy - Math.abs(shoot.dy) * tl * .55); x.stroke(); }
-        }
-        // mist at the bottom edge of the hero
-        const ma = isHome ? Math.max(0, 1 - scrollY / (innerHeight * .7)) * starAlpha : 0;
-        if (ma > .01) {
-          for (const m of mist) {
-            if (!reduce) { m.x += m.v / 30; if (m.x - m.rx > W) m.x = -m.rx; if (m.x + m.rx < 0) m.x = W + m.rx; }
-            const d = Math.hypot((mx - m.x) / m.rx, (my - m.y) / (m.ry * 2.2));
-            const a = m.a * ma * (1 - .65 * Math.exp(-d * d * 2.2));
-            x.globalAlpha = a; x.drawImage(mistS, m.x - m.rx, m.y - m.ry, m.rx * 2, m.ry * 2);
-          }
-        }
-      }
-      x.globalAlpha = 1;
-      return moonOn || starAlpha > .01;
-    };
-    let raf = 0, last = 0, running = false;
-    const loop = now => { if (!running) return; raf = requestAnimationFrame(loop); if (now - last < 33) return; last = now; if (!frame(now)) stop(); };
-    const stop = () => { running = false; cancelAnimationFrame(raf); x.clearRect(0, 0, W, H); };
-    const start = () => { if (running || document.hidden) return; if (reduce) { frame(performance.now()); return; } running = true; raf = requestAnimationFrame(loop); };
-    wake = () => { if (reduce) { if (starAlpha > .01 || scrollY < innerHeight) frame(performance.now()); else x.clearRect(0, 0, W, H); return; } if (!running && (starAlpha > .01 || scrollY < innerHeight)) start(); };
-    let settled = document.readyState === 'complete' && performance.now() > 4000;
-    const _wake = wake; wake = () => settled ? _wake() : (starAlpha > .01 || scrollY < innerHeight) && frame(performance.now());
-    const go = () => { if (settled) return; settled = true; ['pointermove','scroll','touchstart','keydown'].forEach(ev => removeEventListener(ev, go)); wake(); };
-    const settle = () => { ['pointermove','scroll','touchstart','keydown'].forEach(ev => addEventListener(ev, go, { passive: true })); setTimeout(go, 8000); };
-    document.readyState === 'complete' ? settle() : addEventListener('load', settle);
-    size(); addEventListener('resize', () => { size(); wake(); });
-    document.addEventListener('nd:lang', () => setTimeout(() => { placeMoon(); wake(); }, 80));
-    addEventListener('load', () => { placeMoon(); wake(); });
-    if (matchMedia('(pointer:fine)').matches) addEventListener('pointermove', e => { tx = e.clientX / innerWidth * 2 - 1; ty = e.clientY / innerHeight * 2 - 1; mx = e.clientX * dpr; my = e.clientY * dpr; }, { passive: true });
-    document.addEventListener('visibilitychange', () => document.hidden ? (running = false, cancelAnimationFrame(raf)) : wake());
-    mqReduce.addEventListener && mqReduce.addEventListener('change', e => { reduce = e.matches; root.classList.toggle('reduce', reduce); root.classList.toggle('motion', !reduce); stop(); wake(); });
-    wake();
-  }
-  (window.requestIdleCallback || (f => setTimeout(f, 120)))(startSky, { timeout: 600 });
-
-  /* ---------- "breathe with the sky" toggle ---------- */
-  if (breatheBtn) {
-    const PH = [['Breathe in', 'साँस लें'], ['Hold', 'रोकें'], ['Breathe out', 'छोड़ें']];
-    let iv = 0;
-    const tick = () => { const b = breath(performance.now()); breatheBtn.style.setProperty('--bv', b.v.toFixed(3)); if (breathing) breatheLbl.textContent = `${L(...PH[b.ph])} · ${b.left}`; };
-    breatheBtn.addEventListener('click', () => {
-      breathing = !breathing; breatheBtn.setAttribute('aria-pressed', String(breathing));
-      if (!breathing) breatheLbl.textContent = '';
-      tick();
-    });
-    iv = setInterval(tick, 200);
-  }
+  /* ---------- hero: lavender silk — pointer-reactive glow (desktop), paused off-screen ---------- */
+  $$('.aurora').forEach(au => {
+    const host = au.parentElement;
+    if ('IntersectionObserver' in window) new IntersectionObserver(es => es.forEach(e => au.classList.toggle('off', !e.isIntersecting))).observe(host);
+    if (!matchMedia('(pointer:fine)').matches) return;
+    host.addEventListener('pointermove', e => {
+      if (reduce) return;
+      const r = host.getBoundingClientRect();
+      au.style.setProperty('--gx', (e.clientX - r.left) + 'px'); au.style.setProperty('--gy', (e.clientY - r.top) + 'px'); au.style.setProperty('--go', '1');
+    }, { passive: true });
+    host.addEventListener('pointerleave', () => au.style.setProperty('--go', '0'));
+  });
 
   /* ---------- reveals ---------- */
   const rvs = $$('.rv, .rv-lines, .rv-clip');
@@ -225,14 +72,16 @@
     rvs.forEach(el => el.hasAttribute('data-now') ? requestAnimationFrame(() => el.classList.add('in')) : io.observe(el));
   }
 
-  /* ---------- GSAP + Lenis (desktop, motion allowed): calm smooth scroll + hero drift ---------- */
+  /* ---------- GSAP + Lenis (desktop, motion allowed): calm smooth scroll ---------- */
   const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+  let lenis = null;
+  const scrollToEl = el => { if (!el) return; lenis ? lenis.scrollTo(el, { offset: -90 }) : el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); };
   if (!reduce && matchMedia('(pointer:fine) and (min-width:900px)').matches) {
     addEventListener('load', () => setTimeout(() => {
       Promise.all([loadScript('/assets/vendor/lenis.min.js'), loadScript('/assets/vendor/gsap.min.js')]).then(() => loadScript('/assets/vendor/ScrollTrigger.min.js')).then(() => {
         const { gsap, ScrollTrigger, Lenis } = window; if (!gsap || !Lenis) return;
         gsap.registerPlugin(ScrollTrigger);
-        const lenis = new Lenis({ duration: 1.25, easing: t => 1 - Math.pow(1 - t, 3), smoothWheel: true });
+        lenis = new Lenis({ duration: 1.25, easing: t => 1 - Math.pow(1 - t, 3), smoothWheel: true });
         lenis.on('scroll', ScrollTrigger.update);
         gsap.ticker.add(t => lenis.raf(t * 1000)); gsap.ticker.lagSmoothing(0);
         $$('a[href^="#"], a[href^="/#"]').forEach(a => a.addEventListener('click', e => {
@@ -242,7 +91,7 @@
           setTimeout(() => { tgt.setAttribute('tabindex', '-1'); tgt.focus({ preventScroll: true }); }, 900);
         }));
         const hc = $('.hero-c');
-        hc && gsap.to(hc, { yPercent: -6, opacity: .4, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
+        hc && gsap.to(hc, { yPercent: -6, opacity: .5, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
       }).catch(() => {});
     }, 300));
   }
@@ -250,22 +99,14 @@
   /* ---------- concern card light follows pointer ---------- */
   $$('.card').forEach(c => c.addEventListener('pointermove', e => { const r = c.getBoundingClientRect(); c.style.setProperty('--mx', e.clientX - r.left + 'px'); c.style.setProperty('--my', e.clientY - r.top + 'px'); }));
 
-  /* ---------- video: loads + plays only on click, captions on ---------- */
-  const vb = $('[data-video-play]');
-  vb && ND.video && ND.video.src && vb.addEventListener('click', () => {
-    const v = document.createElement('video');
-    v.controls = true; v.playsInline = true; v.preload = 'auto'; v.src = ND.video.src;
-    v.setAttribute('aria-label', L('Introduction from Asha', 'आशा का परिचय'));
-    [['en', 'English', ND.video.captionsEn], ['hi', 'हिंदी', ND.video.captionsHi]].forEach(([l, label, src]) => { if (!src) return; const tr = document.createElement('track'); tr.kind = 'captions'; tr.srclang = l; tr.label = label; tr.src = src; if (l === lang()) tr.default = true; v.appendChild(tr); });
-    vb.replaceWith(v); v.play().catch(() => {}); v.focus();
-  });
-
-  /* ---------- WhatsApp fallback ---------- */
+  /* ---------- WhatsApp / email ---------- */
   const wa = text => ND.whatsapp ? `https://wa.me/${ND.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(text)}` : '';
-  $$('[data-wa]').forEach(a => { const u = wa(L('Hi Asha, I’d like to ask about a first session.', 'नमस्ते आशा जी, मैं पहले सेशन के बारे में पूछना चाहता/चाहती हूँ।')); if (u) { a.href = u; a.target = '_blank'; a.rel = 'noopener'; } else a.href = '#book'; });
+  const mail = (subj, body) => ND.email ? `mailto:${ND.email}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body || '')}` : '';
+  const setWa = () => $$('[data-wa]').forEach(a => { const u = wa(L('Hi Asha, I’d like to ask about a first session.', 'नमस्ते आशा जी, मैं पहले सेशन के बारे में पूछना चाहता/चाहती हूँ।')); if (u) { a.href = u; a.target = '_blank'; a.rel = 'noopener'; } else a.href = '#book'; });
+  setWa(); document.addEventListener('nd:lang', setWa);
 
   /* =================================================================
-     FIT CHECK — 5 taps, nothing stored or sent. Each answer lightens the sky behind.
+     FIT CHECK — 5 taps, nothing stored or sent. Each answer softens the colours behind.
      Crisis answer → support panel, never a sales CTA.
      ================================================================= */
   const fitEl = $('[data-fit]'), fitSec = $('.fit-s');
@@ -284,8 +125,8 @@
       ['weeks', 'A few weeks', 'कुछ हफ़्तों से'], ['months', 'A few months', 'कुछ महीनों से'], ['year', 'More than a year', 'एक साल से ज़्यादा'], ['waves', 'It comes and goes', 'कभी होता है, कभी नहीं']] },
     { k: 'hope', q: ['What would you most like from counselling?', 'काउंसलिंग से आप सबसे ज़्यादा क्या चाहेंगे?'], o: [
       ['calm', 'To feel calmer, day to day', 'रोज़मर्रा में ज़्यादा शांति'], ['understand', 'To understand myself better', 'ख़ुद को बेहतर समझना'], ['cope', 'Tools to cope with a situation', 'किसी हालात से निपटने के तरीके'], ['talk', 'Someone to really listen', 'कोई जो सच में सुने'], ['unsure', 'I don’t know yet, and that’s okay', 'अभी नहीं पता — और यह ठीक है']] },
-    { k: 'mode', q: ['How would you like to meet?', 'आप कैसे मिलना चाहेंगे?'], o: [
-      ['online', 'Online, from my own space', 'ऑनलाइन, अपनी जगह से'], ['inperson', 'In person', 'आमने-सामने'], ['either', 'Either is fine', 'कोई भी चलेगा']] },
+    { k: 'when', q: ['What time of day suits you best?', 'दिन का कौन-सा समय आपके लिए सबसे अच्छा है?'], o: [
+      ['morning', 'Mornings', 'सुबह'], ['afternoon', 'Afternoons', 'दोपहर'], ['evening', 'Evenings, after work or college', 'शाम, काम या कॉलेज के बाद'], ['weekend', 'Weekends', 'सप्ताहांत'], ['flex', 'I’m flexible', 'कोई भी समय चलेगा']] },
     { k: 'lng', q: ['Which language feels easiest?', 'किस भाषा में बात करना सबसे आसान लगेगा?'], o: [
       ['en', 'English', 'अंग्रेज़ी'], ['hi', 'Hindi', 'हिंदी'], ['mix', 'A mix of both', 'दोनों मिलाकर']] }
   ];
@@ -293,17 +134,18 @@
   const PHR = {
     long: { weeks: ['for a few weeks', 'कुछ हफ़्तों से'], months: ['for a few months', 'कुछ महीनों से'], year: ['for more than a year', 'एक साल से ज़्यादा समय से'], waves: ['on and off', 'रुक-रुककर'] },
     hope: { calm: ['feel calmer day to day', 'रोज़मर्रा में थोड़ी शांति'], understand: ['understand yourself better', 'ख़ुद को बेहतर समझना'], cope: ['find practical ways to cope', 'निपटने के व्यावहारिक तरीके'], talk: ['have someone really listen', 'कोई जो सच में सुने'], unsure: ['work out what you need, which is a fine place to start', 'यह समझना कि आपको क्या चाहिए — शुरुआत के लिए यह बिल्कुल ठीक है'] },
-    mode: { online: ['online, from wherever you feel most at ease', 'ऑनलाइन, जहाँ आप सबसे सहज हों'], inperson: ['in person, at the clinic', 'आमने-सामने, क्लिनिक में'], either: ['online or in person, whichever suits that week', 'ऑनलाइन या आमने-सामने, जो उस हफ़्ते सही लगे'] },
+    when: { morning: ['in the morning', 'सुबह के समय'], afternoon: ['in the afternoon', 'दोपहर में'], evening: ['in the evening', 'शाम को'], weekend: ['at the weekend', 'सप्ताहांत पर'], flex: ['at whatever time suits that week', 'उस हफ़्ते जो समय सही लगे'] },
     lng: { en: ['in English', 'अंग्रेज़ी में'], hi: ['in Hindi', 'हिंदी में'], mix: ['in whatever mix of Hindi and English comes naturally', 'हिंदी-अंग्रेज़ी जैसी भी मिली-जुली भाषा सहज लगे'] }
   };
   const mindPhrase = k => ({ anxiety: ['worry and overthinking have', 'चिंता और ज़्यादा सोचना'], 'stress-burnout': ['stress and exhaustion have', 'तनाव और थकान'], 'relationships-family': ['things in a relationship or your family have', 'रिश्ते या परिवार की बातें'], 'grief-loss': ['a loss has', 'किसी को खोने का दुख'], 'self-esteem': ['the way you see yourself has', 'ख़ुद के बारे में आपकी सोच'], 'life-transitions': ['exams, career or a big change have', 'परीक्षा, करियर या कोई बड़ा बदलाव'], unsure: ['not feeling like yourself has', 'ख़ुद जैसा महसूस न करना'] })[k];
-  const setSky = p => fitSec && fitSec.style.setProperty('--fp', p);
+  const setFp = p => fitSec && fitSec.style.setProperty('--fp', p);
+  let fitNote = '';   // in-memory only; prefilled into the booking note if the visitor opts in
 
   function fitRender(focus) {
     if (!fitEl) return;
-    if (fit.a.mind === 'crisis') { setSky(.12); fitEl.innerHTML = `<div class="fit-step">${crisisHTML()}</div>`; focus && $('h3', fitEl).focus(); return; }
-    if (fit.i >= FQ.length) { setSky(1); fitEl.innerHTML = `<div class="fit-step">${summaryHTML()}</div>`; focus && $('h3', fitEl).focus(); return; }
-    setSky(fit.i / FQ.length);
+    if (fit.a.mind === 'crisis') { setFp(.12); fitEl.innerHTML = `<div class="fit-step">${crisisHTML()}</div>`; focus && $('h3', fitEl).focus(); return; }
+    if (fit.i >= FQ.length) { setFp(1); fitEl.innerHTML = `<div class="fit-step">${summaryHTML()}</div>`; focus && $('h3', fitEl).focus(); return; }
+    setFp(fit.i / FQ.length);
     const q = FQ[fit.i];
     fitEl.innerHTML = `<div class="fit-step"><div class="fit-top"><span>${L(`Question ${fit.i + 1} of ${FQ.length}`, `सवाल ${fit.i + 1} / ${FQ.length}`)}</span><span class="fit-bar" aria-hidden="true">${FQ.map((_, j) => `<i class="${j <= fit.i ? 'on' : ''}"></i>`).join('')}</span></div>
       <h3 class="fit-q" tabindex="-1">${L(q.q[0], q.q[1])}</h3>
@@ -322,19 +164,19 @@
   }
   function summaryHTML() {
     const a = fit.a, m = mindPhrase(a.mind) || mindPhrase('unsure');
-    const long = PHR.long[a.long], hope = PHR.hope[a.hope], mode = PHR.mode[a.mode], lg = PHR.lng[a.lng];
+    const long = PHR.long[a.long], hope = PHR.hope[a.hope], when = PHR.when[a.when], lg = PHR.lng[a.lng];
     const con = CON[a.mind];
     const en = `It sounds like ${m[0]} been weighing on you ${long[0]}, and you’d like to ${hope[0]}. That makes complete sense, and it’s exactly the kind of thing counselling is for.`;
     const hi = `ऐसा लगता है कि ${long[1]} ${m[1]} आप पर भारी पड़ रहे हैं, और आप चाहते हैं ${hope[1]}। यह पूरी तरह समझ में आता है — काउंसलिंग ठीक इसी के लिए है।`;
     return `<div class="fit-res"><h3 tabindex="-1">${L('Here’s what I’m hearing', 'जो मैंने समझा')}</h3><p>${L(en, hi)}</p>
       <p><b>${L('A first session could look like this:', 'पहला सेशन कुछ ऐसा हो सकता है:')}</b></p>
-      <ul><li>${L(`${ND.duration || 50} minutes, ${mode[0]}, ${lg[0]}.`, `${ND.duration || 50} मिनट, ${mode[1]}, ${lg[1]}।`)}</li>
+      <ul><li>${L(`${ND.duration || 50} minutes online, ${when[0]}, ${lg[0]}.`, `${ND.duration || 50} मिनट ऑनलाइन, ${when[1]}, ${lg[1]}।`)}</li>
       <li>${L('Asha asks what’s been happening and listens. You share only what you’re ready to.', 'आशा पूछेंगी कि क्या चल रहा है, और सुनेंगी। आप उतना ही बताएँ जितना आप तैयार हों।')}</li>
       <li>${L('You leave with a clearer picture, and one or two small things to try.', 'आप थोड़ी साफ़ तस्वीर और एक-दो छोटे क़दम लेकर जाएँगे।')}</li></ul>
-      <label class="chk"><input type="checkbox" data-fit-share><span>${L('Add these answers to my booking request (optional; only sent if you submit the form).', 'ये जवाब मेरे बुकिंग अनुरोध में जोड़ दें (वैकल्पिक — सिर्फ़ फ़ॉर्म भेजने पर जाएँगे)।')}</span></label>
+      <label class="chk"><input type="checkbox" data-fit-share><span>${L('Add these answers to my booking note (optional; only sent if you complete a booking).', 'ये जवाब मेरे बुकिंग नोट में जोड़ दें (वैकल्पिक — सिर्फ़ बुकिंग पूरी करने पर जाएँगे)।')}</span></label>
       <div class="cta-row" style="margin:0"><a class="btn" href="#book" data-fit-book>${L('Book a first session', 'पहला सेशन बुक करें')}</a>${con ? `<a class="lnk" href="/${con.slug}/">${L('Read about ' + con.en.toLowerCase(), con.hi + ' के बारे में पढ़ें')}</a>` : ''}<button type="button" class="lnk" data-frestart>${L('Start again', 'फिर से शुरू करें')}</button></div></div>`;
   }
-  const fitSummaryText = () => { const a = fit.a, o = k => (FQ.find(x => x.k === k).o.find(x => x[0] === a[k]) || [])[1] || ''; return 'Fit check: ' + ['mind', 'long', 'hope', 'mode', 'lng'].map(o).join(' · '); };
+  const fitSummaryText = () => { const a = fit.a, o = k => (FQ.find(x => x.k === k).o.find(x => x[0] === a[k]) || [])[1] || ''; return 'Fit check: ' + ['mind', 'long', 'hope', 'when', 'lng'].map(o).join(' · '); };
   if (fitEl) {
     fitRender(false);
     fitEl.addEventListener('click', e => {
@@ -346,10 +188,11 @@
         return;
       }
       if (e.target.closest('[data-fback]')) { fit.i = Math.max(0, fit.i - 1); fitRender(true); return; }
-      if (e.target.closest('[data-frestart]')) { fit.i = 0; fit.a = {}; fitRender(true); return; }
+      if (e.target.closest('[data-frestart]')) { fit.i = 0; fit.a = {}; fitNote = ''; fitRender(true); return; }
       if (e.target.closest('[data-fit-book]')) {
-        const share = $('[data-fit-share]', fitEl), note = $('[name=note]');
-        if (share && share.checked && note && !note.value.includes('Fit check:')) note.value = (note.value ? note.value + '\n' : '') + fitSummaryText();
+        const share = $('[data-fit-share]', fitEl);
+        fitNote = share && share.checked ? fitSummaryText() : '';
+        const n = $('[data-bf=note]'); if (n && fitNote && !n.value.includes('Fit check:')) n.value = (n.value ? n.value + '\n' : '') + fitNote;
       }
     });
     fitEl.addEventListener('keydown', e => {
@@ -425,6 +268,34 @@
       el.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { cur = b.dataset.m; draw(); $(`[data-m="${cur}"]`, el).focus(); } });
       draw(); document.addEventListener('nd:lang', draw);
     },
+    stroop(el) {
+      const COL = [['Pink', 'गुलाबी', '#C2456A'], ['Green', 'हरा', '#2F7A55'], ['Purple', 'बैंगनी', '#6A47B0'], ['Orange', 'नारंगी', '#B25E16']];
+      const N = 10; let round = 0, score = 0, times = [], t0 = 0, cur = 0, state = 'intro', last = null;
+      const nm = x => L(x[0], x[1]);
+      const intro = () => { state = 'intro'; el.innerHTML = `<div class="st-demo" aria-hidden="true"><span style="color:${COL[1][2]}">${nm(COL[0])}</span><span style="color:${COL[3][2]}">${nm(COL[2])}</span><span style="color:${COL[0][2]}">${nm(COL[1])}</span></div><p class="st-p">${L('Tap the <b>ink colour</b>, not the word.<br>Sounds easy… your brain may disagree.', 'शब्द नहीं, <b>स्याही का रंग</b> चुनें।<br>आसान लगता है… पर दिमाग़ शायद न माने।')}</p><button type="button" class="btn btn--sm" data-go>${L(`Start · ${N} rounds`, `शुरू करें · ${N} राउंड`)}</button>`; };
+      const next = () => {
+        if (round >= N) return end();
+        state = 'play'; let w = Math.floor(Math.random() * 4), c = Math.floor(Math.random() * 4);
+        if (Math.random() < .8) while (c === w) c = Math.floor(Math.random() * 4);
+        cur = c; last = w;
+        el.innerHTML = `<div class="st-meta"><span>${L(`Round ${round + 1} / ${N}`, `राउंड ${round + 1} / ${N}`)}</span><span>${L(`${score} correct`, `${score} सही`)}</span></div><div class="st-word" style="color:${COL[c][2]}" aria-label="${L('Word', 'शब्द')}: ${nm(COL[w])}">${nm(COL[w])}</div><div class="st-opts" role="group" aria-label="${L('Ink colour', 'स्याही का रंग')}">${COL.map((x, j) => `<button type="button" data-a="${j}"><i style="background:${x[2]}" aria-hidden="true"></i>${nm(x)}</button>`).join('')}</div>`;
+        t0 = performance.now();
+      };
+      const end = () => {
+        state = 'end'; const avg = times.reduce((a, b) => a + b, 0) / Math.max(1, times.length) / 1000;
+        el.innerHTML = `<div class="st-end" aria-live="polite"><b>${score}/${N} · ${avg.toFixed(2)}s</b><p>${L('That tiny hesitation is the <em>Stroop effect</em>: reading is automatic, so your brain has to actively override a habit. Therapy works a little like this: noticing automatic thoughts, then choosing a different response.', 'वह छोटी-सी झिझक <em>स्ट्रूप इफ़ेक्ट</em> है: पढ़ना अपने-आप होता है, इसलिए दिमाग़ को एक आदत को जान-बूझकर रोकना पड़ता है। थेरेपी भी कुछ ऐसे ही काम करती है: अपने-आप आने वाले विचारों को पहचानना, और फिर अलग तरह से जवाब देना चुनना।')}</p><button type="button" class="btn btn--sm" data-go>${L('Try again', 'फिर से')}</button></div>`;
+        $('[data-go]', el).focus();
+      };
+      el.addEventListener('click', e => {
+        if (e.target.closest('[data-go]')) { round = 0; score = 0; times = []; next(); $('[data-a]', el).focus(); return; }
+        const a = e.target.closest('[data-a]'); if (!a || a.disabled) return;
+        times.push(performance.now() - t0);
+        const ok = +a.dataset.a === cur; if (ok) score++;
+        a.classList.add(ok ? 'ok' : 'no'); $('[data-a]', el).forEach(b => b.disabled = true);
+        round++; setTimeout(() => { next(); const f = $('[data-a]', el); f && f.focus(); }, reduce ? 150 : 380);
+      });
+      intro(); document.addEventListener('nd:lang', () => state === 'intro' ? intro() : state === 'end' ? end() : null);
+    },
     affirm(el) {
       const A = [['You are allowed to take up space.', 'आपको अपनी जगह लेने का हक़ है।'], ['Rest is productive, too.', 'आराम करना भी काम का हिस्सा है।'], ['Your feelings are information, not instructions.', 'भावनाएँ जानकारी हैं, हुक्म नहीं।'], ['You don’t have to have it all figured out today.', 'आज ही सब कुछ समझ लेना ज़रूरी नहीं।'], ['You are not behind. You are on your own timeline.', 'आप पीछे नहीं हैं। आप अपनी रफ़्तार से चल रहे हैं।'], ['This feeling is a wave. It will pass.', 'यह एहसास एक लहर है। गुज़र जाएगा।'], ['You deserve the kindness you give everyone else.', 'जो नरमी आप सबको देते हैं, उसके हक़दार आप भी हैं।'], ['Small steps still move you forward.', 'छोटे क़दम भी आगे ही ले जाते हैं।'], ['Asking for help is a sign of strength.', 'मदद माँगना हिम्मत की निशानी है।'], ['Breathe. You are doing better than you think.', 'साँस लीजिए। आप जितना सोचते हैं, उससे बेहतर कर रहे हैं।']];
       let n = -1;
@@ -436,71 +307,444 @@
   $$('[data-tool]').forEach(el => tools[el.dataset.tool] && tools[el.dataset.tool](el));
 
   /* =================================================================
-     BOOKING — honest request flow. Never shows a fake "confirmed".
+     BOOKING — our own calendar. Real availability comes from Asha's Google Calendar via our
+     Apps Script backend (_backend/Code.gs); payment via Razorpay when booking.payOnline is true, otherwise the fee is settled separately.
+     Flow: session type → calendar → times → details → summary → pay → verified → booked.
+     "Booked" is shown ONLY after the backend confirms the booking (and, with payOnline, verifies the payment). Nothing is stored here.
      ================================================================= */
-  const box = $('[data-book]');
-  if (box) {
-    const B = ND.booking || {};
-    if ((B.mode === 'cal' || B.mode === 'calendly') && B.calUrl) {
-      box.innerHTML = `<p>${LH('Pick a time in Asha’s calendar. Times shown are genuinely free; Asha will still send a personal confirmation.', 'आशा के कैलेंडर में समय चुनें। दिखाए गए समय सच में ख़ाली हैं; आशा फिर भी ख़ुद पुष्टि भेजेंगी।')}</p>
-        <p style="font-size:.88rem;color:var(--muted)">${LH(`The calendar loads from ${B.mode === 'cal' ? 'Cal.com' : 'Calendly'} only when you press the button.`, `कैलेंडर ${B.mode === 'cal' ? 'Cal.com' : 'Calendly'} से तभी लोड होगा जब आप बटन दबाएँगे।`)}</p>
-        <button type="button" class="btn btn--block" data-cal>${LH('Open the calendar', 'कैलेंडर खोलें')}</button>`;
-      box.addEventListener('click', e => { if (!e.target.closest('[data-cal]')) return; box.innerHTML = `<iframe class="cal-frame" src="${B.calUrl}" title="${L('Booking calendar', 'बुकिंग कैलेंडर')}" loading="lazy"></iframe>`; });
-    }
-    const form = $('[data-book-form]', box);
-    // day chips: next 14 working days, dd/mm/yyyy values
-    const daysEl = form && $('[data-days]', form);
-    const FMT = { v: new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }) }, fmtL = {};
-    const renderDays = () => {
-      if (!daysEl) return;
-      const keep = (form.querySelector('input[name=date]:checked') || {}).value;
-      const wd = ND.workDays || [1, 2, 3, 4, 5, 6], loc = lang() === 'hi' ? 'hi-IN' : 'en-IN', out = [];
-      const d = new Date(); d.setHours(12, 0, 0, 0);
-      while (out.length < 14) { d.setDate(d.getDate() + 1); if (wd.includes(d.getDay())) out.push(new Date(d)); }
-      daysEl.innerHTML = out.map(x => { const v = FMT.v.format(x); const F = k => fmtL[loc + k] || (fmtL[loc + k] = new Intl.DateTimeFormat(loc, k === 'a' ? { weekday: 'long', day: 'numeric', month: 'long' } : k === 'b' ? { weekday: 'short' } : { day: 'numeric', month: 'short' })); return `<label class="chip day"><input type="radio" name="date" value="${v}" required ${v === keep ? 'checked' : ''} aria-label="${F('a').format(x)}"><span><small>${F('b').format(x)}</small>${F('c').format(x)}</span></label>`; }).join('');
-    };
-    (window.requestIdleCallback || (f => setTimeout(f, 200)))(renderDays, { timeout: 3000 }); document.addEventListener('nd:lang', renderDays);
-    if (form) {
-      const status = $('.bk-status', form);
-      document.addEventListener('nd:lang', () => { status.textContent = ''; status.className = 'bk-status'; });
-      const configured = B.provider === 'formspree' ? !!B.formspreeId : !!B.web3formsKey;
-      form.addEventListener('change', e => { const fs = e.target.closest('fieldset'); fs && fs.removeAttribute('aria-invalid'); if (e.target.matches('input:not([type=radio])')) e.target.removeAttribute('aria-invalid'); });
-      form.addEventListener('submit', async e => {
-        e.preventDefault();
-        status.className = 'bk-status'; status.textContent = '';
-        let bad = null;
-        $$('fieldset', form).forEach(fs => { const r = $$('input[type=radio][required]', fs); if (r.length && !r.some(x => x.checked)) { fs.setAttribute('aria-invalid', 'true'); bad = bad || r[0]; } });
-        $$('input:not([type=radio]),textarea', form).forEach(f => { if (f.name === 'botcheck') return; const ok = f.checkValidity(); f.setAttribute('aria-invalid', String(!ok)); if (!ok && !bad) bad = f; });
-        if (bad) {
-          status.className = 'bk-status err';
-          status.textContent = bad.name === 'consent' ? L('Please tick the consent box so the request can be sent.', 'अनुरोध भेजने के लिए कृपया सहमति वाला बॉक्स चुनें।')
-            : bad.name === 'date' ? L('Please choose a preferred day.', 'कृपया एक पसंदीदा दिन चुनें।')
-            : bad.name === 'time' ? L('Please choose a time of day.', 'कृपया दिन का समय चुनें।')
-            : L('Please check the highlighted field.', 'कृपया चिह्नित जानकारी जाँच लें।');
-          bad.focus(); return;
-        }
-        const fd = new FormData(form);
-        if (fd.get('botcheck')) return;
-        const data = { name: fd.get('name'), phone: fd.get('phone'), email: fd.get('email') || '', preferred_date: fd.get('date'), preferred_time: fd.get('time'), session_type: fd.get('mode'), discreet: fd.get('discreet') ? 'Yes, keep messages discreet' : 'No preference', note: fd.get('note') || '', site_language: lang() };
-        const text = `Session request\nName: ${data.name}\nPhone: ${data.phone}\nEmail: ${data.email}\nPreferred: ${data.preferred_date}, ${data.preferred_time}\nType: ${data.session_type}\nDiscreet: ${data.discreet}\nNote: ${data.note}`;
-        if (!configured) { fallback(text, false); return; }
-        const btn = $('button[type=submit]', form); btn.disabled = true; status.textContent = L('Sending…', 'भेजा जा रहा है…');
-        try {
-          let res;
-          if (B.provider === 'formspree') res = await fetch(`https://formspree.io/f/${B.formspreeId}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(data) });
-          else res = await fetch('https://api.web3forms.com/submit', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ access_key: B.web3formsKey, subject: `Session request: ${data.name}`, from_name: ND.brand + ' website', ...data }) });
-          if (!res.ok) throw new Error(res.status);
-          box.innerHTML = `<div class="bk-done" role="status" tabindex="-1"><div class="seal" aria-hidden="true"></div><h3>${LH('Request received.', 'अनुरोध मिल गया।')}</h3><p>${LH('Asha will personally confirm a time with you within 24 hours. This is not yet a confirmed appointment.', 'आशा 24 घंटे के भीतर ख़ुद आपसे समय तय करेंगी। यह अभी पक्की अपॉइंटमेंट नहीं है।')}</p><p style="font-size:.9rem;color:var(--muted)">${LH('If you feel unsafe before then, call Tele-MANAS 14416 (24×7).', 'अगर तब तक असुरक्षित महसूस हो, तो Tele-MANAS 14416 (24×7) पर कॉल करें।')}</p></div>`;
-          $('.bk-done', box).focus();
-        } catch (err) { btn.disabled = false; fallback(text, true); }
-      });
-      function fallback(text, failed) {
-        const u = wa(text), m = ND.email ? `mailto:${ND.email}?subject=${encodeURIComponent('Session request')}&body=${encodeURIComponent(text)}` : '';
-        status.className = 'bk-status err';
-        status.innerHTML = (failed ? L('Sorry, the request couldn’t be sent from here. Nothing was submitted.', 'माफ़ कीजिए, अनुरोध यहाँ से नहीं जा सका। कुछ भी सबमिट नहीं हुआ।') : L('Online requests aren’t switched on yet, so nothing was sent.', 'ऑनलाइन अनुरोध अभी चालू नहीं हैं, इसलिए कुछ नहीं भेजा गया।')) + ' ' +
-          (u || m ? L('You can send the same details directly:', 'आप यही जानकारी सीधे भेज सकते हैं:') + `<span class="bk-alt">${u ? `<a class="btn btn--sm" href="${u}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${m ? `<a class="btn btn--sm btn--ghost" href="${m}">${L('Email', 'ईमेल')}</a>` : ''}</span>` : L('Contact details are still being set up.', 'संपर्क जानकारी अभी जोड़ी जा रही है।'));
+  const API = ND.booking || {};
+  const TZ = 'Asia/Kolkata';
+  const calOn = !!API.url;
+  const TYPES = {
+    discovery: { mins: API.discoveryDuration || 20, fee: API.discoveryFee || '200', en: 'Discovery call', hi: 'डिस्कवरी कॉल', dEn: 'A short call to see if it’s a fit', dHi: 'तालमेल देखने के लिए एक छोटी कॉल' },
+    session: { mins: ND.duration || 50, fee: ND.fee || '', en: 'Individual session', hi: 'व्यक्तिगत सेशन', dEn: 'A full counselling session', dHi: 'पूरा काउंसलिंग सेशन' }
+  };
+  const ICON = {
+    chevL: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+    chevR: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>'
+  };
+  const loc = () => lang() === 'hi' ? 'hi-IN' : 'en-IN';
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  // dates are handled as IST calendar keys "YYYY-MM-DD"
+  const istKey = d => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const keyDate = k => new Date(k + 'T12:00:00+05:30');
+  const addDays = (k, n) => istKey(new Date(keyDate(k).getTime() + n * 864e5));
+  const dmy = k => k.split('-').reverse().join('/');                                   // dd/mm/yyyy
+  const fmtDay = (k, o) => new Intl.DateTimeFormat(loc(), { timeZone: TZ, ...o }).format(keyDate(k));
+  const fmtTime = iso => new Intl.DateTimeFormat(loc(), { timeZone: TZ, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(iso));
+  const longWhen = iso => `${fmtDay(istKey(new Date(iso)), { weekday: 'long', day: 'numeric', month: 'long' })} (${dmy(istKey(new Date(iso)))}), ${fmtTime(iso)} IST`;
+  const todayKey = () => istKey(new Date());
+  const maxKey = () => addDays(todayKey(), API.aheadDays || 45);
+  const monthStart = k => k.slice(0, 8) + '01';
+  const monthEnd = k => { const [y, m] = k.split('-').map(Number); return istKey(new Date(Date.UTC(y, m, 0, 6))); };
+  const shiftMonth = (k, n) => { const [y, m] = k.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1, 6)); return d.toISOString().slice(0, 8) + '01'; };
+
+  /* ---- our backend: GET ?action=slots ---- */
+  const cache = new Map();
+  async function fetchSlots(type, start, end, fresh) {
+    const key = `${type}|${start}|${end}`;
+    if (!fresh && cache.has(key)) return cache.get(key);
+    const q = new URLSearchParams({ action: 'slots', type, start, end });
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 12000);
+    try {
+      const res = await fetch(`${API.url}?${q}`, { signal: ctl.signal });
+      if (!res.ok) throw new Error('slots ' + res.status);
+      const j = await res.json();
+      if (!j || j.error) throw new Error('slots ' + (j && j.error));
+      const raw = j.data || {};
+      const now = Date.now(), out = {};
+      for (const [d, arr] of Object.entries(raw)) {
+        const list = (Array.isArray(arr) ? arr : []).map(x => typeof x === 'string' ? x : (x.start || x.time)).filter(s => s && new Date(s).getTime() > now);
+        if (list.length) out[d] = list;
       }
+      cache.set(key, out);
+      return out;
+    } finally { clearTimeout(to); }
+  }
+
+  /* ---- booking UI: one card, two panes.
+          LEFT  = who · session type · live summary · trust lines (sticky on desktop)
+          RIGHT = stepper → [Date + Time] → [Details] → Done.   Mobile: single column + sticky bottom bar. ---- */
+  const bkEl = $('[data-booking]');
+  const st = { type: 'session', step: 'pick', view: monthStart(todayKey()), date: null, slot: null, slots: {}, loading: false, error: false, warn: '', done: null };
+  const form = { name: '', email: '', phone: '', note: '', agree: false };
+  const money = f => { const n = Number(String(f || '').replace(/[^\d.]/g, '')); return n ? '₹' + n.toLocaleString('en-IN') : ''; };
+  const istHour = iso => Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }).format(new Date(iso))) % 24;
+  const shortDay = k => fmtDay(k, { weekday: 'short', day: 'numeric', month: 'short' });
+  const TRUST = API.trust || [];
+  const payNote = fee => { const p = API.payNote || []; const s = L(p[0] || 'The fee is paid by UPI before your session; details come with your confirmation email.', p[1] || 'फ़ीस सेशन से पहले UPI से दी जाती है; जानकारी पुष्टि ईमेल में आएगी।'); return s.replace(/\{fee\}/g, fee || L('the fee', 'फ़ीस')); };
+  const confirmLabel = () => API.payOnline ? L(`Confirm & pay ${money(TYPES[st.type].fee)}`, `पुष्टि करें और ${money(TYPES[st.type].fee)} दें`) : L('Confirm booking', 'बुकिंग पक्की करें');
+  const say = msg => { const l = $('[data-live]', bkEl); if (l) { l.textContent = ''; setTimeout(() => { l.textContent = msg; }, 30); } };
+  const waAsk = extra => wa(`Hi Asha, I’d like to book a ${TYPES[st.type].en.toLowerCase()}${extra || ''}.`);
+
+  // smooth height change of a container while its content swaps (skipped under reduced motion)
+  function morph(el, fn, anim) {
+    if (reduce || !anim || !el) { fn(); return; }
+    const h0 = el.offsetHeight; fn(); const h1 = el.offsetHeight;
+    if (Math.abs(h1 - h0) < 2) return;
+    el.style.height = h0 + 'px'; el.style.overflow = 'hidden'; void el.offsetHeight;
+    el.style.transition = 'height .45s cubic-bezier(.2,.7,.2,1)'; el.style.height = h1 + 'px';
+    const end = () => { el.style.height = el.style.overflow = el.style.transition = ''; el.removeEventListener('transitionend', end); };
+    el.addEventListener('transitionend', end); setTimeout(end, 650);
+  }
+
+  function shell() {
+    const ini = String(ND.name || 'A').split(/\s+/).map(w => w[0]).join('').slice(0, 2);
+    const pf = ND.photo ? `<img class="bkc-pf" src="${esc(ND.photo)}" alt="" width="56" height="56" loading="lazy">` : `<span class="bkc-pf bkc-pf--ph" aria-hidden="true">${esc(ini)}</span>`;
+    bkEl.innerHTML = `
+      <aside class="bkc-l"><div class="bkc-l-in">
+        <div class="bkc-who">${pf}<div><b>${esc(ND.name || '')}</b><small>${L('Counselling Psychologist', 'काउंसलिंग साइकोलॉजिस्ट')}</small></div></div>
+        <div class="bkc-types" role="radiogroup" aria-label="${L('Session type', 'सेशन का प्रकार')}" data-types></div>
+        <div class="bkc-sum" data-sum></div>
+        ${TRUST.length ? `<ul class="bkc-trust">${TRUST.map(x => `<li>${ICON.check}<span>${esc(L(x[0], x[1]))}</span></li>`).join('')}</ul>` : ''}
+      </div></aside>
+      <div class="bkc-r">
+        <ol class="bkc-steps" data-steps aria-label="${L('Booking steps', 'बुकिंग के चरण')}"></ol>
+        <div class="bkc-stage" data-stage></div>
+      </div>
+      <div class="bkc-bar" data-bar hidden></div>
+      <p class="sr-only" aria-live="polite" data-live></p>`;
+  }
+  function renderTypes() {
+    const box = $('[data-types]', bkEl); if (!box) return;
+    box.innerHTML = Object.entries(TYPES).map(([k, x]) => `<button type="button" role="radio" class="bkc-type" data-type="${k}" aria-checked="${st.type === k}" tabindex="${st.type === k ? 0 : -1}"><i aria-hidden="true"></i><span><b>${L(x.en, x.hi)}</b><small>${[money(x.fee), x.mins + ' ' + L('min', 'मिनट')].filter(Boolean).join(' · ')}</small></span></button>`).join('');
+  }
+  function renderSum() {
+    const box = $('[data-sum]', bkEl); if (!box) return;
+    const x = TYPES[st.done ? st.done.type : st.type], s = st.done ? st.done.start : st.slot, d = s ? istKey(new Date(s)) : st.date;
+    const row = (k, v, ph) => `<div><dt>${k}</dt><dd${v ? '' : ' class="is-ph"'}>${v || ph}</dd></div>`;
+    box.innerHTML = `<p class="bkc-sum-h">${st.done && st.done.status === 'confirmed' ? L('Booked', 'बुक हो गया') : L('Your booking', 'आपकी बुकिंग')}</p><dl>
+      ${row(L('Session', 'सेशन'), `${L(x.en, x.hi)} · ${x.mins} ${L('min', 'मिनट')}`)}
+      ${row(L('Date', 'तारीख़'), d ? shortDay(d) : '', L('Not chosen yet', 'अभी नहीं चुनी'))}
+      ${row(L('Time', 'समय'), s ? fmtTime(s) + ' IST' : '', L('Not chosen yet', 'अभी नहीं चुना'))}
+      ${money(x.fee) ? row(L('Fee', 'फ़ीस'), money(x.fee)) : ''}</dl>`;
+  }
+  function renderSteps() {
+    const box = $('[data-steps]', bkEl); if (!box) return;
+    const cur = st.done ? 4 : st.step === 'details' ? 3 : st.date ? 2 : 1;
+    box.innerHTML = [L('Date', 'तारीख़'), L('Time', 'समय'), L('Details', 'जानकारी')].map((n, i) => {
+      const k = i + 1, done = k < cur, back = done && st.step === 'details' && !st.done;
+      const inner = `<i aria-hidden="true">${done ? ICON.check : k}</i>${n}${done ? `<span class="sr-only"> (${L('done', 'पूरा')})</span>` : ''}`;
+      return `<li class="${done ? 'is-done' : ''}${k === cur ? ' is-cur' : ''}"${k === cur ? ' aria-current="step"' : ''}>${back ? `<button type="button" data-goto="pick">${inner}</button>` : `<span>${inner}</span>`}</li>`;
+    }).join('');
+  }
+  function renderBar() {
+    const b = $('[data-bar]', bkEl); if (!b) return;
+    if (st.done || st.error || st.step !== 'pick' || !calOn) { b.hidden = true; return; }
+    const x = TYPES[st.type]; b.hidden = false;
+    b.innerHTML = `<span>${st.slot ? `${shortDay(st.date)} · ${fmtTime(st.slot)}${money(x.fee) ? ' · ' + money(x.fee) : ''}` : L('Pick a date and time', 'तारीख़ और समय चुनें')}</span><button type="button" class="btn btn--sm" data-continue ${st.slot ? '' : 'disabled'}>${L('Continue', 'आगे बढ़ें')}</button>`;
+  }
+  function sync() { $$('[data-continue]', bkEl).forEach(b => { b.disabled = !st.slot; }); renderSum(); renderSteps(); renderBar(); }
+
+  function renderStage(anim) {
+    const box = $('[data-stage]', bkEl); if (!box) return;
+    morph(box, () => {
+      if (st.done) box.innerHTML = doneHTML();
+      else if (st.step === 'details') box.innerHTML = detailsHTML();
+      else {
+        box.innerHTML = `<div class="bkc-pick"><div class="bkc-cal" data-cal></div><div class="bkc-times" data-slots></div>
+          ${calOn ? `<div class="bkc-go"><button type="button" class="btn" data-continue ${st.slot ? '' : 'disabled'}>${L('Continue', 'आगे बढ़ें')} <span aria-hidden="true">→</span></button></div>` : ''}</div>`;
+        renderCal(); renderSlots();
+      }
+    }, anim);
+  }
+  function renderCal() {
+    const box = $('[data-cal]', bkEl); if (!box) return;
+    const v = st.view, tk = todayKey(), mk = maxKey();
+    const canPrev = v > monthStart(tk), canNext = shiftMonth(v, 1) <= mk;
+    const wd = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(loc(), { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + i))));
+    const offset = (keyDate(v).getUTCDay() + 6) % 7, days = Number(monthEnd(v).slice(8));
+    const cells = Array(offset).fill(null);
+    for (let d = 1; d <= days; d++) cells.push(v.slice(0, 8) + String(d).padStart(2, '0'));
+    while (cells.length % 7) cells.push(null);
+    let weeks = []; for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+    weeks = weeks.filter(w => w.some(k => k && k >= tk));                    // start at the current week, hide past weeks
+    const open = k => !!k && k >= tk && k <= mk && (st.slots[k] || []).length > 0;
+    const all = weeks.flat().filter(Boolean);
+    const focusK = (st.date && all.includes(st.date) && st.date) || all.find(open) || all.find(k => k >= tk) || all[0];
+    let h = `<div class="bk-cal-h"><button type="button" class="bk-nav" data-mnav="-1" ${canPrev ? '' : 'disabled'} aria-label="${L('Previous month', 'पिछला महीना')}">${ICON.chevL}</button>
+      <div class="bk-month">${new Intl.DateTimeFormat(loc(), { month: 'long', year: 'numeric', timeZone: TZ }).format(keyDate(v))}</div>
+      <button type="button" class="bk-nav" data-mnav="1" ${canNext ? '' : 'disabled'} aria-label="${L('Next month', 'अगला महीना')}">${ICON.chevR}</button></div>
+      <div class="bk-wd" aria-hidden="true">${wd.map(d => `<span>${d}</span>`).join('')}</div><div class="bk-days">`;
+    weeks.flat().forEach(k => {
+      if (!k) { h += '<span></span>'; return; }
+      const o = open(k), n = (st.slots[k] || []).length;
+      const label = `${fmtDay(k, { weekday: 'long', day: 'numeric', month: 'long' })}${k === tk ? ', ' + L('today', 'आज') : ''}, ${st.loading ? L('loading', 'लोड हो रहा है') : o ? L(`${n} open times`, `${n} समय ख़ाली`) : L('no openings', 'कोई समय नहीं')}`;
+      h += `<button type="button" class="bk-day${o ? ' is-open' : ''}${k === tk ? ' is-today' : ''}${k < tk ? ' is-past' : ''}${st.date === k ? ' is-sel' : ''}" data-date="${k}"${o ? '' : ' aria-disabled="true"'} tabindex="${k === focusK ? 0 : -1}" aria-label="${label}"${st.date === k ? ' aria-pressed="true"' : ''}>${Number(k.slice(8))}</button>`;
+    });
+    box.innerHTML = h + '</div>';
+    box.classList.toggle('is-busy', st.loading);
+  }
+  function renderSlots() {
+    const box = $('[data-slots]', bkEl); if (!box) return;
+    if (!calOn) {
+      const u = waAsk(), e = mail('Session booking', `Hi Asha, I’d like to book a ${TYPES[st.type].en.toLowerCase()}.`);
+      box.innerHTML = `<div class="bkc-hint"><b>${L('Live times are being set up', 'उपलब्ध समय जोड़े जा रहे हैं')}</b><p>${L('Open slots from Asha’s calendar will appear here soon. Until then, message her and she’ll find a time with you.', 'आशा के कैलेंडर के ख़ाली समय जल्द यहाँ दिखेंगे। तब तक उन्हें संदेश भेजें — वे आपके साथ समय तय करेंगी।')}</p><div class="bk-alt">${u ? `<a class="btn btn--sm" href="${u}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${e ? `<a class="btn btn--sm btn--ghost" href="${e}">${L('Email', 'ईमेल')}</a>` : ''}</div></div>`;
+      return;
     }
+    if (st.error) {
+      const u = waAsk();
+      box.innerHTML = `<div class="bkc-hint" role="alert"><b>${L('We couldn’t load live availability', 'उपलब्ध समय लोड नहीं हो सके')}</b><p>${L('Nothing has been booked. Please try again in a moment, or message Asha directly.', 'कोई बुकिंग नहीं हुई है। कृपया थोड़ी देर में फिर कोशिश करें, या आशा को सीधे संदेश भेजें।')}</p><div class="bk-alt"><button type="button" class="btn btn--sm" data-retry>${L('Try again', 'फिर कोशिश करें')}</button>${u ? `<a class="btn btn--sm btn--ghost" href="${u}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div></div>`;
+      return;
+    }
+    if (st.loading) { box.innerHTML = `<div class="bkc-skel" aria-hidden="true"><b></b>${'<i></i>'.repeat(7)}</div><p class="sr-only">${L('Loading live availability…', 'उपलब्ध समय लोड हो रहे हैं…')}</p>`; return; }
+    const anyOpen = Object.keys(st.slots).some(k => k >= todayKey() && k <= maxKey());
+    if (!anyOpen) {
+      const canNext = shiftMonth(st.view, 1) <= maxKey(), u = waAsk(', but couldn’t find a time online');
+      box.innerHTML = `<div class="bkc-hint"><b>${L('No openings left this month', 'इस महीने कोई समय ख़ाली नहीं')}</b><div class="bk-alt">${canNext ? `<button type="button" class="btn btn--sm" data-mnav="1">${L('See next month', 'अगला महीना देखें')} →</button>` : ''}${u ? `<a class="btn btn--sm btn--ghost" href="${u}" target="_blank" rel="noopener">${L('Ask on WhatsApp', 'WhatsApp पर पूछें')}</a>` : ''}</div></div>`;
+      return;
+    }
+    if (!st.date) { box.innerHTML = `<p class="bkc-tip">${L('Choose a highlighted date to see open times.', 'ख़ाली समय देखने के लिए हाइलाइट की गई तारीख़ चुनें।')}</p>`; return; }
+    const list = st.slots[st.date] || [];
+    const G = [[L('Morning', 'सुबह'), h => h < 12], [L('Afternoon', 'दोपहर'), h => h >= 12 && h < 17], [L('Evening', 'शाम'), h => h >= 17]];
+    box.innerHTML = `<p class="bkc-times-h">${fmtDay(st.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p>` +
+      G.map(([n, f]) => { const xs = list.filter(s => f(istHour(s))); return xs.length ? `<div class="bkc-grp"><span class="bkc-grp-n">${n}</span><div class="bkc-chips" role="group" aria-label="${n}, IST">${xs.map((s, i) => `<button type="button" class="bk-slot" style="--i:${i}" data-slot="${s}" aria-pressed="${st.slot === s}">${fmtTime(s)}</button>`).join('')}</div></div>` : ''; }).join('') +
+      (st.warn ? `<p class="bk-err" role="alert">${st.warn}</p>` : '');
+  }
+  function detailsHTML() {
+    const x = TYPES[st.type], fee = money(x.fee);
+    if (fitNote && !form.note.includes('Fit check:')) form.note = (form.note ? form.note + '\n' : '') + fitNote;
+    const consent = ND.consentFormUrl ? `<a href="${esc(ND.consentFormUrl)}" target="_blank" rel="noopener">${L('consent &amp; confidentiality terms', 'सहमति और गोपनीयता शर्तों')}</a>` : `<a href="/terms/" target="_blank">${L('terms of service', 'सेवा की शर्तों')}</a>`;
+    const pay = API.payOnline
+      ? L(`You’ll pay ${fee} securely with Razorpay (UPI, cards, netbanking). Your time is held for a few minutes and confirmed once payment is complete.`, `आप Razorpay से ${fee} का सुरक्षित भुगतान करेंगे (UPI, कार्ड, नेटबैंकिंग)। तब तक आपका समय कुछ मिनट के लिए रोका जाता है और भुगतान पूरा होते ही पक्का हो जाता है।`)
+      : payNote(fee);
+    return `<form class="bkc-form" data-form novalidate>
+      <button type="button" class="bkc-back" data-goto="pick"><span aria-hidden="true">←</span> ${L('Change time', 'समय बदलें')}</button>
+      <p class="bkc-when">${longWhen(st.slot)}</p>
+      <div class="bkc-fields">
+        <label class="bk-field"><span>${L('Name', 'नाम')} <em>${L('(first name is fine)', '(सिर्फ़ पहला नाम भी चलेगा)')}</em></span><input data-bf="name" autocomplete="given-name" required value="${esc(form.name)}"></label>
+        <label class="bk-field"><span>${L('Email', 'ईमेल')} <em>${L('(for the Meet link)', '(Meet लिंक के लिए)')}</em></span><input data-bf="email" type="email" autocomplete="email" required value="${esc(form.email)}"></label>
+        <label class="bk-field bk-field--w"><span>${L('Phone / WhatsApp', 'फ़ोन / WhatsApp')} <em>${L('(optional)', '(वैकल्पिक)')}</em></span><input data-bf="phone" type="tel" inputmode="tel" autocomplete="tel" value="${esc(form.phone)}"></label>
+        <label class="bk-field bk-field--w"><span>${L('Anything you’d like Asha to know?', 'आशा को कुछ बताना चाहें?')} <em>${L('(optional)', '(वैकल्पिक)')}</em></span><textarea data-bf="note" rows="2">${esc(form.note)}</textarea></label>
+      </div>
+      <label class="bkc-agree"><input type="checkbox" data-bf="agree" ${form.agree ? 'checked' : ''} required><span>${L(`I’ve read the <a href="/privacy/" target="_blank">privacy notice</a> and agree to the ${consent}.`, `मैंने <a href="/privacy/" target="_blank">गोपनीयता सूचना</a> पढ़ ली है और ${consent} से सहमत हूँ।`)}</span></label>
+      <button type="submit" class="btn btn--block" data-confirm ${form.agree ? '' : 'disabled'} aria-describedby="bk-agree-hint">${confirmLabel()}</button>
+      <p class="bk-small" id="bk-agree-hint"${form.agree ? ' hidden' : ''}>${L('Tick the box above to continue.', 'आगे बढ़ने के लिए ऊपर का बॉक्स टिक करें।')}</p>
+      <p class="bk-err" data-ferr role="alert" hidden></p>
+      <p class="bkc-pay">${pay}</p>
+      <p class="bk-small">${L('This is not for emergencies.', 'यह आपात स्थिति के लिए नहीं है।')} <a href="#crisis">${L('Crisis helplines', 'संकट हेल्पलाइन')}</a></p>
+    </form>`;
+  }
+  function doneHTML() {
+    const b = st.done, x = TYPES[b.type], ok = b.status === 'confirmed', cf = b.status === 'conflict';
+    const first = b.first ? ', ' + esc(b.first) : '';
+    const u = wa(`Hi Asha, I just booked a ${x.en.toLowerCase()} for ${longWhen(b.start)}.`);
+    const h = ok ? L(`You’re booked${first}.`, `आपकी बुकिंग हो गई${first}।`)
+      : cf ? L('Payment received, but that time was just taken', 'भुगतान मिला, पर वह समय अभी-अभी बुक हो गया')
+      : L('Payment received, confirming your booking', 'भुगतान मिला, बुकिंग की पुष्टि हो रही है');
+    const p = ok ? L('Your Google Meet link has been sent to your email, with a calendar invite.', 'Google Meet लिंक और कैलेंडर इनवाइट आपके ईमेल पर भेज दिए गए हैं।') + (API.payOnline ? '' : ' ' + payNote(money(x.fee)))
+      : cf ? L('Asha has been notified and will contact you today to choose another time or refund you in full.', 'आशा को सूचना दे दी गई है; वे आज ही आपसे संपर्क करके दूसरा समय तय करेंगी या पूरा पैसा लौटा देंगी।')
+      : L('We couldn’t confirm it from this page, but the system checks every few minutes. You’ll get a confirmation email shortly. If nothing arrives within 15 minutes, please message Asha.', 'इस पेज से पुष्टि नहीं हो सकी, पर सिस्टम हर कुछ मिनट में जाँच करता है। जल्द ही आपको पुष्टि ईमेल मिलेगा। 15 मिनट में कुछ न आए तो आशा को संदेश भेजें।');
+    return `<div class="bkc-done" role="status" tabindex="-1">
+      <div class="seal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></div>
+      <h3>${h}</h3>
+      <p class="bkc-when">${longWhen(b.start)}</p>
+      <p>${p}</p>
+      <div class="bk-alt">${cf ? '' : `<button type="button" class="btn btn--sm" data-ics>${L('Add to calendar (.ics)', 'कैलेंडर में जोड़ें (.ics)')}</button>`}
+        ${ND.consentFormUrl ? `<a class="btn btn--sm btn--ghost" href="${esc(ND.consentFormUrl)}" target="_blank" rel="noopener">${L('Fill the consent form', 'सहमति फ़ॉर्म भरें')}</a>` : ''}
+        ${u ? `<a class="btn btn--sm btn--ghost" href="${u}" target="_blank" rel="noopener">${L('WhatsApp Asha', 'आशा को WhatsApp करें')}</a>` : ''}</div>
+      <p class="bk-small">${ND.consentFormUrl ? L('Please fill the short consent form before your first session. ', 'कृपया पहले सेशन से पहले छोटा सहमति फ़ॉर्म भर दें। ') : ''}${L('To reschedule or cancel, just reply to your confirmation email.', 'समय बदलने या रद्द करने के लिए बस पुष्टि ईमेल का जवाब दें।')}</p>
+    </div>`;
+  }
+  function renderAll(anim) { renderTypes(); renderStage(anim); sync(); }
+
+  let loadSeq = 0;
+  async function loadMonth(fresh) {
+    if (!calOn) { renderCal(); renderSlots(); return; }
+    const seq = ++loadSeq, tk = todayKey();
+    const start = st.view < tk ? tk : st.view, end = monthEnd(st.view) > maxKey() ? maxKey() : monthEnd(st.view);
+    st.loading = true; st.error = false; renderCal(); renderSlots(); sync();
+    try {
+      const got = await fetchSlots(st.type, start, end, fresh);
+      if (seq !== loadSeq) return;
+      st.slots = got; st.loading = false;
+      if (st.date && !got[st.date]) { st.date = null; st.slot = null; }
+      if (st.slot && !(got[st.date] || []).includes(st.slot)) st.slot = null;
+    } catch (e) {
+      if (seq !== loadSeq) return;
+      st.loading = false; st.error = true; st.slots = {};
+    }
+    if (st.step === 'pick' && !st.done) { const box = $('[data-stage]', bkEl); morph(box, () => { renderCal(); renderSlots(); }, true); }
+    sync();
+  }
+  let start = () => { shell(); st.slots = {}; renderAll(); loadMonth(); };
+  function choose(type, slot) {      // used by the Next-available chip, the journey options and the type toggle
+    if (type) st.type = type;
+    if (slot) { const k = istKey(new Date(slot)); st.view = monthStart(k); st.date = k; st.slot = slot; }
+    else { st.view = monthStart(todayKey()); st.date = null; st.slot = null; }
+    st.step = 'pick'; st.warn = ''; st.done = null; start();
+  }
+  function goStep(step) {
+    st.step = step; renderAll(true);
+    if (step === 'details') { const n = $('[data-bf=name]', bkEl); n && n.focus({ preventScroll: true }); if (innerWidth < 860) scrollToEl(bkEl); }
+    else { const s = $('.bk-slot[aria-pressed=true]', bkEl) || $('.bk-day[tabindex="0"]', bkEl); s && s.focus({ preventScroll: true }); }
+  }
+
+  /* ---- confirm → hold the slot on our backend (it re-checks availability, so no double booking)
+          → [payOnline: Razorpay checkout → backend verifies the payment signature] → booked ---- */
+  const post = async body => {
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 90000);
+    try {
+      const res = await fetch(API.url, { method: 'POST', body: JSON.stringify(body), signal: ctl.signal });   // text/plain → no CORS preflight
+      return await res.json();
+    } finally { clearTimeout(to); }
+  };
+  let busy = false;
+  const btnReset = () => { busy = false; const b = $('[data-confirm]', bkEl); if (b) { b.disabled = !form.agree; b.textContent = confirmLabel(); } };
+  const showErr = msg => { const e = $('[data-ferr]', bkEl); if (e) { e.hidden = false; e.innerHTML = msg; } btnReset(); };
+  const contactLine = () => { const u = wa(`Hi Asha, I tried to book a ${TYPES[st.type].en.toLowerCase()} online.`); return u ? ` <a href="${u}" target="_blank" rel="noopener">${L('Message on WhatsApp', 'WhatsApp करें')}</a>` : ''; };
+  let rzpReady = null;
+  const loadRzp = () => rzpReady || (rzpReady = window.Razorpay ? Promise.resolve() : loadScript('https://checkout.razorpay.com/v1/checkout.js').catch(e => { rzpReady = null; throw e; }));
+
+  // no reply (timeout / network): the backend may still have booked it, so say so honestly and don't invite a double booking
+  function unsure() {
+    const e = $('[data-ferr]', bkEl), b = $('[data-confirm]', bkEl);
+    if (b) { b.disabled = true; b.textContent = L('Check your email first', 'पहले अपना ईमेल देखें'); }
+    if (e) { e.hidden = false; e.innerHTML = L('We didn’t get a reply from the booking system in time, so your booking <b>may have gone through</b>. Please check your email (and spam) for a confirmation in the next few minutes before trying again.', 'बुकिंग सिस्टम से समय पर जवाब नहीं मिला, इसलिए हो सकता है <b>आपकी बुकिंग हो चुकी हो</b>। दोबारा कोशिश करने से पहले कुछ मिनट में अपना ईमेल (और स्पैम) देख लें।') + contactLine(); }
+    cache.clear();
+    setTimeout(() => { busy = false; const x = $('[data-confirm]', bkEl); if (x) { x.disabled = !form.agree; x.textContent = confirmLabel(); } }, 120000);
+  }
+  async function confirm() {
+    const f = k => $(`[data-bf=${k}]`, bkEl);
+    let bad = null;
+    ['name', 'email'].forEach(k => { const el = f(k), ok = el.value.trim() && el.checkValidity(); el.setAttribute('aria-invalid', String(!ok)); if (!ok && !bad) bad = el; });
+    if (bad) { showErr(L('Please add your name and a valid email, so the confirmation and Meet link can reach you.', 'कृपया अपना नाम और सही ईमेल लिखें, ताकि पुष्टि और Meet लिंक आप तक पहुँचे।')); bad.focus(); return; }
+    if (!f('agree').checked) { f('agree').setAttribute('aria-invalid', 'true'); showErr(L('Please tick the box to agree to the privacy notice and terms.', 'कृपया गोपनीयता सूचना और शर्तों से सहमति के लिए बॉक्स पर टिक करें।')); f('agree').focus(); return; }
+    ['name', 'email', 'phone', 'note'].forEach(k => form[k] = f(k).value.trim());
+    const btn = $('[data-confirm]', bkEl); busy = true; btn.disabled = true; btn.textContent = API.payOnline ? L('Holding your time…', 'आपका समय रोका जा रहा है…') : L('Booking your time… this can take up to 30 seconds', 'आपका समय बुक हो रहा है… इसमें 30 सेकंड तक लग सकते हैं');
+    $('[data-ferr]', bkEl).hidden = true;
+    let h;
+    try { [h] = await Promise.all([post({ action: 'hold', type: st.type, slot: st.slot, name: form.name, email: form.email, phone: form.phone, note: form.note }), API.payOnline ? loadRzp() : null]); }
+    catch (e) { unsure(); return; }
+    if (h.error === 'taken') {
+      cache.clear(); st.slot = null; st.step = 'pick'; st.warn = L('Sorry, that time was just taken. Please choose another.', 'माफ़ कीजिए, यह समय अभी-अभी बुक हो गया। कृपया दूसरा समय चुनें।');
+      renderAll(true); loadMonth(true); return;
+    }
+    if (h.error === 'too_many_holds') { showErr(L('You already have a booking in progress. Please finish it, or try again in about 15 minutes.', 'आपकी एक बुकिंग पहले से प्रक्रिया में है। उसे पूरा करें, या लगभग 15 मिनट बाद फिर कोशिश करें।')); return; }
+    if (!h.error && h.status) { finish(h.status, h); return; }     // booked directly (no online payment)
+    if (h.error || !h.orderId) { showErr(L('Online booking isn’t available right now. Nothing was booked or charged.', 'ऑनलाइन बुकिंग अभी उपलब्ध नहीं है। कोई बुकिंग या भुगतान नहीं हुआ।') + contactLine()); return; }
+    pay(h);
+  }
+
+  function pay(h) {
+    const x = TYPES[st.type];
+    let settled = false;
+    const rzp = new window.Razorpay({
+      key: h.keyId, order_id: h.orderId, amount: h.amount, currency: h.currency || 'INR',
+      name: ND.brand || 'Navyadrishti', description: `${x.en} · ${longWhen(st.slot)}`,
+      prefill: { name: form.name, email: form.email, contact: form.phone },
+      notes: { bookingId: h.bookingId }, theme: { color: '#3B2A5C' },
+      timeout: (h.holdMinutes || 12) * 60,
+      handler: async resp => {
+        settled = true;
+        const b = $('[data-confirm]', bkEl); if (b) { b.disabled = true; b.textContent = L('Payment received, confirming…', 'भुगतान मिला, पुष्टि हो रही है…'); }
+        let v = null;
+        try { v = await post({ action: 'verify', bookingId: h.bookingId, ...resp }); } catch (e) { v = null; }
+        finish(v && v.status ? v.status : 'unknown', v);
+      },
+      modal: {
+        ondismiss: () => {
+          if (settled) return;
+          post({ action: 'release', bookingId: h.bookingId }).catch(() => {});
+          showErr(L('Payment wasn’t completed, so nothing was booked. You can try again.', 'भुगतान पूरा नहीं हुआ, इसलिए कोई बुकिंग नहीं हुई। आप फिर कोशिश कर सकते हैं।'));
+        }
+      }
+    });
+    rzp.on('payment.failed', () => { /* Razorpay shows the reason and lets them retry inside the same window */ });
+    rzp.open();
+  }
+
+  function finish(status, v) {
+    const start = (v && v.start) || st.slot, mins = TYPES[st.type].mins;
+    st.done = { type: st.type, start, end: (v && v.end) || new Date(new Date(start).getTime() + mins * 6e4).toISOString(), status, first: form.name.split(/\s+/)[0] };
+    form.name = form.email = form.phone = form.note = ''; form.agree = false; fitNote = '';      // forget personal data
+    cache.clear(); renderAll(true); refreshNext();
+    const d = $('.bkc-done', bkEl); d && d.focus({ preventScroll: true }); scrollToEl(bkEl);
+  }
+  function ics(b) {
+    const z = s => new Date(s).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const x = TYPES[b.type];
+    const txt = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Navyadrishti//Booking//EN', 'BEGIN:VEVENT', `UID:${z(b.start)}-${b.type}@navyadrishti`, `DTSTAMP:${z(new Date())}`, `DTSTART:${z(b.start)}`, `DTEND:${z(b.end)}`, `SUMMARY:${x.en} with ${ND.name || 'Asha'} (${ND.brand || ''})`, 'DESCRIPTION:Online on Google Meet. The Meet link is in your confirmation email.', 'BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', 'DESCRIPTION:Session in 30 minutes', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/calendar' })); a.download = 'session.ics'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  if (bkEl) {
+    bkEl.addEventListener('click', e => {
+      const tg = e.target;
+      const ty = tg.closest('[data-type]'); if (ty) { if (ty.dataset.type !== st.type || st.done) { choose(ty.dataset.type); say(L(TYPES[st.type].en, TYPES[st.type].hi)); } return; }
+      const mn = tg.closest('[data-mnav]'); if (mn && !mn.disabled) { st.view = shiftMonth(st.view, +mn.dataset.mnav); st.date = null; st.slot = null; st.warn = ''; loadMonth(); return; }
+      const dy = tg.closest('[data-date]');
+      if (dy) {
+        if (dy.getAttribute('aria-disabled') === 'true') return;
+        st.date = dy.dataset.date; st.slot = null; st.warn = '';
+        morph($('[data-stage]', bkEl), () => { renderCal(); renderSlots(); }, true); sync();
+        const f = $(`.bk-day[data-date="${st.date}"]`, bkEl); f && f.focus({ preventScroll: true });
+        say(`${fmtDay(st.date, { weekday: 'long', day: 'numeric', month: 'long' })}: ${L(`${(st.slots[st.date] || []).length} open times`, `${(st.slots[st.date] || []).length} समय ख़ाली`)}`);
+        const s = $('[data-slots]', bkEl); innerWidth < 860 && s && s.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
+        return;
+      }
+      const sl = tg.closest('[data-slot]');
+      if (sl) { st.slot = sl.dataset.slot; st.warn = ''; $$('.bk-slot', bkEl).forEach(b => b.setAttribute('aria-pressed', String(b === sl))); sync(); say(`${L('Selected', 'चुना गया')} ${longWhen(st.slot)}`); return; }
+      if (tg.closest('[data-continue]')) { if (st.slot) goStep('details'); return; }
+      if (tg.closest('[data-goto]')) { goStep('pick'); return; }
+      if (tg.closest('[data-ics]')) { ics(st.done); return; }
+      if (tg.closest('[data-retry]')) { cache.clear(); loadMonth(true); }
+    });
+    bkEl.addEventListener('submit', e => { e.preventDefault(); confirm(); });
+    bkEl.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.bf; if (k) { form[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; e.target.removeAttribute('aria-invalid'); } });
+    bkEl.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.bf === 'agree') { form.agree = e.target.checked; e.target.removeAttribute('aria-invalid'); const b = $('[data-confirm]', bkEl), h = $('#bk-agree-hint', bkEl); if (b && !busy) b.disabled = !form.agree; if (h) h.hidden = form.agree; } });
+    bkEl.addEventListener('keydown', e => {
+      const d = e.target.closest && e.target.closest('.bk-day');
+      if (d) {
+        const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+        let t = null;
+        if (step) t = $(`.bk-day[data-date="${addDays(d.dataset.date, step)}"]`, bkEl);
+        else if (e.key === 'Home' || e.key === 'End') { const all = $$('.bk-day', bkEl); t = e.key === 'Home' ? all[0] : all[all.length - 1]; }
+        if (t) { e.preventDefault(); $$('.bk-day', bkEl).forEach(x => x.tabIndex = -1); t.tabIndex = 0; t.focus(); }
+        return;
+      }
+      const r = e.target.closest && e.target.closest('[role=radio]');
+      if (r && /^Arrow/.test(e.key)) { e.preventDefault(); const o = r.dataset.type === 'session' ? 'discovery' : 'session'; choose(o); const n = $(`[data-type="${o}"]`, bkEl); n && n.focus(); }
+    });
+    document.addEventListener('nd:lang', () => { if (!bkEl.querySelector('.bkc-l')) return; const f = $('[data-form]', bkEl); shell(); renderAll(); if (f) { const n = $('[data-bf=name]', bkEl); n && n.focus({ preventScroll: true }); } });
+    // lazy start: only hit the API when the booking section is near (or the chip needs it)
+    if (calOn && 'IntersectionObserver' in window) { const io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { io.disconnect(); if (!bkEl.querySelector('.bkc-l')) start(); } }, { rootMargin: '600px 0px' }); io.observe(bkEl); } else start();
+  }
+  // journey "Choose how to start" options pre-select the session type
+  document.addEventListener('click', e => { const p = e.target.closest('[data-pick]'); if (p && calOn && bkEl) { choose(p.dataset.pick); } });
+
+  /* ---- "Next available" chips: first REAL open Individual-session slot; hidden otherwise ---- */
+  const chips = $$('[data-next]');
+  let nextSlot = null;
+  function paintNext() {
+    chips.forEach(c => {
+      if (!nextSlot) { c.hidden = true; return; }
+      const k = istKey(new Date(nextSlot));
+      const day = k === todayKey() ? L('Today', 'आज') : k === addDays(todayKey(), 1) ? L('Tomorrow', 'कल') : fmtDay(k, { weekday: 'short', day: 'numeric', month: 'short' });
+      $('[data-next-label]', c).textContent = `${day}, ${fmtTime(nextSlot)} IST`;
+      c.setAttribute('aria-label', `${L('Next available', 'अगला ख़ाली समय')}: ${longWhen(nextSlot)}. ${L('Book this time', 'यह समय बुक करें')}`);
+      c.hidden = false;
+    });
+  }
+  async function refreshNext() {
+    if (!calOn || !chips.length) return;
+    try {
+      const tk = todayKey(), got = await fetchSlots('session', tk, addDays(tk, Math.min(API.aheadDays || 45, 30)), true);
+      const k = Object.keys(got).sort()[0];
+      nextSlot = k ? got[k][0] : null;
+    } catch (e) { nextSlot = null; }
+    paintNext();
+  }
+  if (calOn && chips.length) {
+    (window.requestIdleCallback || (f => setTimeout(f, 300)))(refreshNext, { timeout: 2500 });
+    document.addEventListener('nd:lang', paintNext);
+    chips.forEach(c => c.addEventListener('click', () => {
+      if (!nextSlot) return;
+      if (!bkEl) { location.href = '/#book'; return; }
+      choose('session', nextSlot); scrollToEl($('#book'));
+      setTimeout(() => { const n = $('[data-bf=name]', bkEl); n && n.focus({ preventScroll: true }); }, reduce ? 50 : 1200);
+    }));
   }
 })();
 /* motifs: animate only on screen */
