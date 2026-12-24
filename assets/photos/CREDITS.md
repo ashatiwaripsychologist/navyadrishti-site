@@ -5,8 +5,8 @@ Licence: Canva's AI Product Terms. The untouched originals, with Canva's labels 
 
 | Image | Shows | Source | Author | Licence | Date |
 |---|---|---|---|---|---|
-| hero | Woman walking a path through lavender at dawn | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
-| hero-m | The same scene, upright, for phones | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
+| hero | Wall relief of a head in profile with tangled wool inside and one peach thread | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
+| hero-m | The same relief, upright, for phones | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | close | Two people on a bench above a misty valley | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | close-m | The same scene, upright, for phones | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | lake | Still lake with hills and mist | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
@@ -14,8 +14,8 @@ Licence: Canva's AI Product Terms. The untouched originals, with Canva's labels 
 | view | Tree on a misty hillside | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | vase | Dried lavender in a white vase | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | room | Desk and chair by a window | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
-| fee-discovery | A glass of chai | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
-| fee-session | Brass kettle and a cup | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
+| fee-discovery | A tangle of wool with one loose end | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
+| fee-session | Three wound balls of wool and a calm thread | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | anxiety | Woman on the edge of a bed (one mark near the nose retouched by hand) | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | stress-burnout | Man at a desk in the evening | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | relationships-family | Couple on a sofa | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
