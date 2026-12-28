@@ -7,8 +7,6 @@ Licence: Canva's AI Product Terms. The untouched originals, with Canva's labels 
 |---|---|---|---|---|---|
 | hero | Wall relief of a head in profile with tangled wool inside and one peach thread | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | hero-m | The same relief, upright, for phones | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
-| close | Two people on a bench above a misty valley | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
-| close-m | The same scene, upright, for phones | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | lake | Still lake with hills and mist | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | drift | Empty wooden boat on a foggy river | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | view | Tree on a misty hillside | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
@@ -24,7 +22,7 @@ Licence: Canva's AI Product Terms. The untouched originals, with Canva's labels 
 | self-esteem | Young woman at a mirror | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | life-transitions | Young man on the floor among books | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | step-1 | Hand with a phone and a cup of chai | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
-| step-2 | Woman filling in a form | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
+| step-2 | Woman filling in a form in a lavender room (background replaced with a Canva AI picture and tumbler removed, December 2026) | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | step-3 | Man with a phone on a balcony | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | step-4 | Woman on a video call | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | step-5 | Man writing in a notebook | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
