@@ -29,4 +29,4 @@ Licence: Canva's AI Product Terms. The untouched originals, with Canva's labels 
 | step-4 | Woman on a video call | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | step-5 | Man writing in a notebook | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | step-6 | Older woman on a video call | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
-| ../og.jpg | The hero photo with the name | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
+| ../og.jpg | Screenshot of the home page (the drawn scene) | assets/therapy.js | Made for this site | – | December 2026 |
