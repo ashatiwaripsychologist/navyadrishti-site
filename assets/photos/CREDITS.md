@@ -7,7 +7,6 @@ Licence: Canva's AI Product Terms. The untouched originals, with Canva's labels 
 |---|---|---|---|---|---|
 | hero | Wall relief of a head in profile with tangled wool inside and one peach thread | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | hero-m | The same relief, upright, for phones | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
-| lake | Still lake with hills and mist | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | drift | Empty wooden boat on a foggy river | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | view | Tree on a misty hillside | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
 | vase | Dried lavender in a white vase | Canva AI | Made for this site | Canva AI Product Terms | December 2026 |
